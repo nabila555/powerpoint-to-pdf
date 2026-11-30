@@ -92,7 +92,7 @@ the preview PDF is reused, so the second step is instant.
 ## Install (from source)
 
 ```powershell
-git clone https://github.com/<your-user>/powerpoint-to-pdf.git
+git clone https://github.com/nabila555/powerpoint-to-pdf.git
 cd powerpoint-to-pdf
 scripts\setup.bat
 ```
@@ -182,7 +182,7 @@ Create an **empty** repository on GitHub (no README/licence), then from the proj
 git init -b main
 git add .
 git commit -m "Initial release: PowerPoint to PDF Converter"
-git remote add origin https://github.com/<your-user>/powerpoint-to-pdf.git
+git remote add origin https://github.com/nabila555/powerpoint-to-pdf.git
 git push -u origin main
 ```
 
