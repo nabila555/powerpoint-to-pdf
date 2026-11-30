@@ -5,9 +5,6 @@ required**. Drop in a `.pptx` or `.ppt` file, preview the slides, and save a PDF
 
 ![Slide preview in dark mode](screenshots/preview-dark.png)
 
-<sub>Screenshot taken with the test renderer, which draws slide titles only. With LibreOffice installed, the
-preview shows the full slide content.</sub>
-
 ## Features
 
 - Drag and drop a presentation, or browse for one with **Select PowerPoint**

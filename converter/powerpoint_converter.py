@@ -581,26 +581,35 @@ class PowerPointConverter:
                 cmd = self._base_command(soffice) + [
                     "--headless", "--invisible", "--nologo", "--nodefault", "--nofirststartwizard",
                     "--norestore", "--nolockcheck",
-                    f"-env:UserInstallation={profile.resolve().as_uri()}",
+                    f"-env:UserInstallation={profile.absolute().as_uri()}",
                     "--convert-to", "pdf:impress_pdf_Export",
                     "--outdir", str(out_dir),
                     str(local_src),
                 ]
-                log.info("Running: %s", " ".join(cmd))
-                output = self._run_process(cmd, src, report, cancel_event, start_pct, end_pct)
-
-                pdf = out_dir / "input.pdf"
-                if not pdf.is_file():
-                    pdfs = list(out_dir.glob("*.pdf"))
-                    pdf = pdfs[0] if pdfs else pdf
-                if not pdf.is_file() or pdf.stat().st_size == 0 or not is_pdf_file(pdf):
-                    raise ConversionFailedError(
-                        f"LibreOffice could not convert \u201c{src.name}\u201d. The file may be damaged or use "
-                        "features LibreOffice cannot read.",
-                        details=output.strip(),
-                    )
-                report(end_pct, "Conversion finished")
-                return pdf
+                # A brand-new LibreOffice profile occasionally makes the first run exit
+                # without producing anything (seen right after installing LibreOffice),
+                # so one failed attempt is retried before reporting an error.
+                attempts = 2
+                for attempt in range(1, attempts + 1):
+                    log.info("Running (attempt %d): %s", attempt, " ".join(cmd))
+                    try:
+                        output = self._run_process(cmd, src, report, cancel_event, start_pct, end_pct)
+                    except ConversionFailedError:
+                        if attempt == attempts:
+                            raise
+                        log.warning("LibreOffice failed on attempt %d; retrying", attempt)
+                        continue
+                    pdf = _find_output_pdf(out_dir)
+                    if pdf is not None:
+                        report(end_pct, "Conversion finished")
+                        return pdf
+                    if attempt < attempts:
+                        log.warning("LibreOffice produced no PDF on attempt %d; retrying", attempt)
+                raise ConversionFailedError(
+                    f"LibreOffice could not convert \u201c{src.name}\u201d. The file may be damaged or use "
+                    "features LibreOffice cannot read.",
+                    details=output.strip(),
+                )
             except BaseException:
                 shutil.rmtree(job, ignore_errors=True)
                 raise
@@ -674,6 +683,22 @@ class PowerPointConverter:
                 details=text.strip(),
             )
         return text
+
+
+def _find_output_pdf(out_dir: Path) -> Optional[Path]:
+    """Return the valid, non-empty PDF LibreOffice wrote to ``out_dir``, if any."""
+    pdf = out_dir / "input.pdf"
+    if not pdf.is_file():
+        pdfs = list(out_dir.glob("*.pdf"))
+        pdf = pdfs[0] if pdfs else pdf
+    if pdf.is_file() and pdf.stat().st_size > 0 and is_pdf_file(pdf):
+        return pdf
+    for stale in out_dir.glob("*"):  # clear junk before a retry
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    return None
 
 
 def _check_cancel(event: Optional[threading.Event]) -> None:

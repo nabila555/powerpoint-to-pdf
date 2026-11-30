@@ -3,7 +3,7 @@
 Behaves like ``soffice --headless --convert-to pdf --outdir DIR FILE`` and
 produces one PDF page per slide (slide titles are drawn on the pages so the
 tests can verify slide order). Behaviour is selected with FAKE_SOFFICE_MODE:
-ok (default) | fail | silent | hang | badpdf
+ok (default) | fail | silent | hang | badpdf | flaky
 """
 
 from __future__ import annotations
@@ -27,6 +27,11 @@ def main(argv: list[str]) -> int:
     if mode == "fail":
         print(f"Error: source file could not be loaded: {src}")
         return 1
+    if mode == "flaky":  # first run in a job produces nothing, the retry works
+        marker = outdir.parent / "flaky-marker"
+        if not marker.exists():
+            marker.write_text("x")
+            return 0
     if mode == "silent":
         print("convert ... using filter : impress_pdf_Export")  # LibreOffice-style lie
         return 0

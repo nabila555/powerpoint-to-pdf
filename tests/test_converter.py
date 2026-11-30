@@ -208,6 +208,14 @@ def test_conversion_failures(fake_converter, sample_pptx: Path, tmp_path: Path,
     assert list((tmp_path / "work").iterdir()) == []
 
 
+def test_first_run_without_output_is_retried(fake_converter, sample_pptx: Path, tmp_path: Path,
+                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FAKE_SOFFICE_MODE", "flaky")
+    result = fake_converter.convert(sample_pptx, tmp_path / "out.pdf")
+    assert result.page_count == 4
+    assert list((tmp_path / "work").iterdir()) == []
+
+
 def test_conversion_timeout(sample_pptx: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from conftest import FakeConverter
 
