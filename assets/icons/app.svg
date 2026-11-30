@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E5643D"/>
+      <stop offset="1" stop-color="#B7351A"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="url(#bg)"/>
+  <!-- slide -->
+  <rect x="40" y="58" width="112" height="84" rx="10" fill="#FFFFFF" opacity="0.95"/>
+  <rect x="54" y="74" width="56" height="10" rx="5" fill="#C43E1C"/>
+  <rect x="54" y="94" width="84" height="7" rx="3.5" fill="#E8B4A6"/>
+  <rect x="54" y="109" width="70" height="7" rx="3.5" fill="#E8B4A6"/>
+  <!-- arrow -->
+  <path d="M52 172 h48 v-16 l30 26 -30 26 v-16 h-48 z" fill="#FFFFFF"/>
+  <!-- pdf page -->
+  <path d="M150 92 h48 l20 20 v100 a10 10 0 0 1 -10 10 h-58 a10 10 0 0 1 -10 -10 v-110 a10 10 0 0 1 10 -10 z"
+        fill="#FFFFFF"/>
+  <path d="M198 92 v20 h20 z" fill="#F2C9BD"/>
+  <text x="179" y="196" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700"
+        text-anchor="middle" fill="#C43E1C">PDF</text>
+</svg>

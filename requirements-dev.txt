@@ -1,0 +1,7 @@
+-r requirements.txt
+# Tests, sample generation, icon generation and packaging
+pytest>=8
+pytest-qt>=4.4
+python-pptx>=1.0
+Pillow>=10
+pyinstaller>=6.6

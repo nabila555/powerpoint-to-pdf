@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# PyInstaller / Inno Setup output
+build/
+dist/
+*.spec
+installer/Output/
+
+# Local test files
+/samples/
+*.pdf
+!screenshots/*.pdf
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Secrets (never commit)
+.env
+*.pem
+*.key
