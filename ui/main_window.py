@@ -33,7 +33,8 @@ from converter import (
     PdfError,
     PdfRenderer,
     PowerPointConverter,
-    KIND_DOCUMENT,
+    KIND_PDF,
+    KIND_PRESENTATION,
     SourceSignature,
     __version__,
     default_cache_dir,
@@ -55,12 +56,15 @@ log = logging.getLogger(__name__)
 APP_NAME = "PowerPoint to PDF Converter"
 WINGET_COMMAND = "winget install --id TheDocumentFoundation.LibreOffice -e"
 FILE_FILTER = (
-    "PowerPoint and Word files (*.pptx *.ppt *.pptm *.ppsx *.pps *.docx *.doc *.docm *.odt *.rtf);;"
+    "PowerPoint, Word and PDF files (*.pptx *.ppt *.pptm *.ppsx *.pps *.docx *.doc *.docm *.odt *.rtf *.pdf);;"
     "PowerPoint presentations (*.pptx *.ppt *.pptm *.ppsx *.pps);;"
     "Word documents (*.docx *.doc *.docm *.odt *.rtf);;"
+    "PDF files (*.pdf);;"
     "All files (*.*)"
 )
-SUPPORTED_TEXT = ".pptx, .ppt, .pptm, .ppsx, .pps, .docx, .doc, .docm, .odt, .rtf"
+SUPPORTED_TEXT = ".pptx, .ppt, .pptm, .ppsx, .pps, .docx, .doc, .docm, .odt, .rtf, .pdf"
+CONVERT_LABEL = "Convert to PDF"
+SAVE_COPY_LABEL = "Save PDF Copy"
 
 
 @dataclass
@@ -144,7 +148,7 @@ class MainWindow(QMainWindow):
         titles = QVBoxLayout()
         titles.setSpacing(0)
         titles.addWidget(QLabel(APP_NAME, objectName="AppTitle"))
-        titles.addWidget(QLabel("Convert PowerPoint and Word files to PDF \u2014 no Microsoft Office needed",
+        titles.addWidget(QLabel("Convert PowerPoint and Word files to PDF and view PDFs \u2014 no Microsoft Office needed",
                                 objectName="AppSubtitle"))
         self.lo_pill = QLabel(objectName="StatusPill")
         self.theme_btn = QPushButton(objectName="Subtle")
@@ -251,12 +255,12 @@ class MainWindow(QMainWindow):
         # Actions
         act_card, act_lay = _card("Actions")
         self.select_btn = QPushButton("Select File")
-        self.select_btn.setToolTip("Choose a PowerPoint or Word file (Ctrl+O)")
+        self.select_btn.setToolTip("Choose a PowerPoint, Word or PDF file (Ctrl+O)")
         self.select_btn.clicked.connect(self.select_file)
         self.view_btn = QPushButton("View File")
         self.view_btn.setToolTip("Show the slides or pages in the preview panel")
         self.view_btn.clicked.connect(self.view_presentation)
-        self.convert_btn = QPushButton("Convert to PDF", objectName="Primary")
+        self.convert_btn = QPushButton(CONVERT_LABEL, objectName="Primary")
         self.convert_btn.setToolTip("Convert and save the PDF (Ctrl+Enter)")
         self.convert_btn.clicked.connect(self.convert)
         self.open_pdf_btn = QPushButton("Open PDF")
@@ -394,7 +398,7 @@ class MainWindow(QMainWindow):
             return
         start = str(self._source.parent) if self._source else self.settings.value(
             "last_open_dir", str(Path.home() / "Documents"), str)
-        path, _ = QFileDialog.getOpenFileName(self, "Select a PowerPoint or Word file", start, FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, "Select a PowerPoint, Word or PDF file", start, FILE_FILTER)
         if path:
             self.load_file(path)
 
@@ -422,15 +426,20 @@ class MainWindow(QMainWindow):
         self.info_labels["name"].setText(src.name)
         self.info_labels["size"].setText(f"{src.suffix.lower().lstrip('.').upper()} \u2022 {human_size(st.st_size)}")
         self.info_labels["slides"].setText("\u2014")
-        self.preview.set_unit("page" if document_kind(src) == KIND_DOCUMENT else "slide")
+        is_pdf = self._source_is_pdf
+        self.preview.set_unit("slide" if document_kind(src) == KIND_PRESENTATION else "page")
         self.info_labels["name"].setToolTip(str(src))
-        self.output_name_edit.setText(src.stem)
+        # A PDF is saved as a copy, so default to a name that cannot clash with the original.
+        self.output_name_edit.setText(f"{src.stem} (copy)" if is_pdf else src.stem)
+        self.convert_btn.setText(SAVE_COPY_LABEL if is_pdf else CONVERT_LABEL)
+        self.convert_btn.setToolTip("Save a copy of the PDF under the chosen name and folder (Ctrl+Enter)" if is_pdf
+                                    else "Convert and save the PDF (Ctrl+Enter)")
         if not self._output_dir_explicit:
             self.output_dir_edit.setText(str(src.parent))
-        self._set_status("Presentation loaded", 0)
+        self._set_status("PDF opened" if is_pdf else "File loaded", 0)
         self._update_actions()
 
-        if self._soffice:
+        if self._soffice or is_pdf:
             self.view_presentation()
         else:
             self.preview.clear("Install LibreOffice to preview and convert this file.")
@@ -438,7 +447,7 @@ class MainWindow(QMainWindow):
     def _on_files_rejected(self, paths: list) -> None:
         names = ", ".join(Path(p).name for p in paths[:3])
         self.toast.show_message("error", "Unsupported file",
-                                f"{names} is not a supported PowerPoint or Word file ({SUPPORTED_TEXT}).")
+                                f"{names} is not a supported PowerPoint, Word or PDF file ({SUPPORTED_TEXT}).")
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802 - drop anywhere in the window
         good, bad = split_dropped_files(event.mimeData())
@@ -466,7 +475,7 @@ class MainWindow(QMainWindow):
             self.preview.first()
             self.preview.setFocus()
             return
-        if not self._soffice and not self.refresh_libreoffice_status():
+        if not self._source_is_pdf and not self._soffice and not self.refresh_libreoffice_status():
             self._show_error(LibreOfficeNotFoundError(LIBREOFFICE_INSTALL_HELP))
             return
 
@@ -522,7 +531,7 @@ class MainWindow(QMainWindow):
         self._start_task("preview", job, on_success, on_failure, on_item)
 
     def _discard_preview(self) -> None:
-        self.preview.clear("Select a PowerPoint or Word file to preview it here.")
+        self.preview.clear("Select a PowerPoint, Word or PDF file to preview it here.")
         if self._preview:
             shutil.rmtree(self._preview.work_dir, ignore_errors=True)
             self._preview = None
@@ -567,6 +576,10 @@ class MainWindow(QMainWindow):
             return
 
         out = folder / filename
+        if _same_file(out, src):
+            self._show_error(OutputError(
+                "The new PDF would replace the original file. Choose a different name or folder."))
+            return
         overwrite = False
         if out.exists():
             choice = self._ask_overwrite(out)
@@ -579,7 +592,10 @@ class MainWindow(QMainWindow):
                 overwrite = True
 
         reuse = None
-        if self._preview and self._preview.signature == signature and self._preview.pdf_path.is_file():
+        is_pdf = self._source_is_pdf
+        if is_pdf:
+            pass  # copied directly; LibreOffice is not needed
+        elif self._preview and self._preview.signature == signature and self._preview.pdf_path.is_file():
             reuse = self._preview.pdf_path
         elif not self._soffice and not self.refresh_libreoffice_status():
             self._show_error(LibreOfficeNotFoundError(LIBREOFFICE_INSTALL_HELP))
@@ -597,7 +613,7 @@ class MainWindow(QMainWindow):
             self._set_status(f"Saved {result.pdf_path.name} ({result.page_count} pages, "
                              f"{result.duration_seconds:.1f} s)", 100)
             self.toast.show_message(
-                "success", "PDF created successfully",
+                "success", "PDF copy saved" if is_pdf else "PDF created successfully",
                 f"{result.pdf_path.name} \u2022 {result.page_count} page{'s' if result.page_count != 1 else ''}"
                 f"\n{result.pdf_path.parent}",
                 timeout_ms=8000, action=("Open PDF", self.open_pdf),
@@ -605,10 +621,10 @@ class MainWindow(QMainWindow):
 
         def on_failure(exc: BaseException) -> None:
             if isinstance(exc, ConversionCancelledError):
-                self._set_status("Conversion cancelled", 0)
-                self.toast.show_message("info", "Conversion cancelled", "No file was saved.")
+                self._set_status("Cancelled", 0)
+                self.toast.show_message("info", "Cancelled", "No file was saved.")
                 return
-            self._set_status("Conversion failed", 0)
+            self._set_status("Saving failed" if is_pdf else "Conversion failed", 0)
             self._show_error(exc)
 
         self._start_task("convert", job, on_success, on_failure)
@@ -633,11 +649,24 @@ class MainWindow(QMainWindow):
 
     # ============================================================ opening ==
     def open_pdf(self) -> None:
-        if not self._last_pdf or not self._last_pdf.is_file():
+        target = self._openable_pdf()
+        if target is None:
             self.toast.show_message("error", "PDF not found", "Convert the file first.")
             self._update_actions()
             return
-        self._open_path(self._last_pdf, "the PDF")
+        self._open_path(target, "the PDF")
+
+    def _openable_pdf(self) -> Optional[Path]:
+        """The last saved PDF, or the loaded file itself when it is a PDF."""
+        if self._last_pdf and self._last_pdf.is_file():
+            return self._last_pdf
+        if self._source_is_pdf and self._source and self._source.is_file():
+            return self._source
+        return None
+
+    @property
+    def _source_is_pdf(self) -> bool:
+        return self._source is not None and document_kind(self._source) == KIND_PDF
 
     def open_output_folder(self) -> None:
         if self._last_pdf and self._last_pdf.is_file() and sys.platform == "win32":
@@ -731,12 +760,13 @@ class MainWindow(QMainWindow):
     def _update_actions(self) -> None:
         busy = self._task is not None
         has_file = self._source is not None
-        can_convert = has_file and bool(self._soffice or self._preview)
+        no_libreoffice_needed = self._source_is_pdf
+        can_convert = has_file and bool(self._soffice or self._preview or no_libreoffice_needed)
         self.select_btn.setEnabled(not busy or (self._task is not None and self._task.kind == "preview"))
         self.drop_zone.setEnabled(not (busy and self._task is not None and self._task.kind == "convert"))
-        self.view_btn.setEnabled(has_file and not busy and bool(self._soffice or self._preview))
+        self.view_btn.setEnabled(has_file and not busy and bool(self._soffice or self._preview or no_libreoffice_needed))
         self.convert_btn.setEnabled(can_convert and not busy and bool(self.output_name_edit.text().strip()))
-        self.open_pdf_btn.setEnabled(bool(self._last_pdf and self._last_pdf.is_file()))
+        self.open_pdf_btn.setEnabled(self._openable_pdf() is not None)
         out_dir = self._output_dir()
         self.open_folder_btn.setEnabled(bool(out_dir and out_dir.is_dir()))
         self.output_dir_edit.setEnabled(not busy)
@@ -794,6 +824,13 @@ class MainWindow(QMainWindow):
         self.settings.sync()
         shutil.rmtree(self._session_dir, ignore_errors=True)
         super().closeEvent(event)
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return a.exists() and os.path.samefile(a, b)
+    except OSError:
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
 def _cleanup_stale_sessions(sessions_root: Path, max_age_hours: float = 24) -> None:

@@ -18,6 +18,10 @@ class PdfError(Exception):
     """Raised when a PDF cannot be opened or rendered."""
 
 
+class PasswordProtectedPdfError(PdfError):
+    """Raised when a PDF needs a password to open."""
+
+
 @dataclass(frozen=True)
 class PdfInfo:
     path: Path
@@ -57,7 +61,7 @@ def _open(path: str | os.PathLike[str]) -> "fitz.Document":
         raise PdfError(f"{p.name} is not a PDF document.")
     if doc.needs_pass:
         doc.close()
-        raise PdfError(f"{p.name} is password-protected.")
+        raise PasswordProtectedPdfError(f"{p.name} is password-protected.")
     return doc
 
 

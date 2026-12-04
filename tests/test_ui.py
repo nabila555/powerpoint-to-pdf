@@ -137,3 +137,43 @@ def test_word_document_flow(qtbot, settings, sample_docx: Path, tmp_path: Path, 
     _wait_idle(qtbot, window)
     assert window.preview.counter.text() == "Slide 1 / 2"
     window.close()
+
+
+def test_pdf_view_and_save_copy_without_libreoffice(qtbot, settings, sample_pdf: Path, tmp_path: Path,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("converter.powerpoint_converter.find_soffice", lambda *a, **k: None)
+    window = mw.MainWindow(settings=settings, converter=PowerPointConverter(work_root=tmp_path / "w"))
+    qtbot.addWidget(window)
+    window.show()
+    assert window.banner.isVisible()  # LibreOffice missing...
+
+    window.load_file(str(sample_pdf))  # ...but PDFs still open
+    assert window.convert_btn.text() == "Save PDF Copy"
+    assert window.output_name_edit.text() == f"{sample_pdf.stem} (copy)"
+    assert window.open_pdf_btn.isEnabled()  # opens the loaded PDF itself
+    _wait_idle(qtbot, window)
+    assert window.preview.unit == "page"
+    assert window.preview.slide_count == 5 and window.preview.thumbs.count() == 5
+    assert window.preview.counter.text() == "Page 1 / 5"
+    assert window.view_btn.isEnabled() and window.convert_btn.isEnabled()
+
+    window.convert()
+    _wait_idle(qtbot, window)
+    copy = sample_pdf.with_name(f"{sample_pdf.stem} (copy).pdf")
+    assert copy.read_bytes() == sample_pdf.read_bytes()
+    assert window.toast.title.text() == "PDF copy saved"
+
+    # Saving under the original name must be refused, never overwrite the original.
+    before = sample_pdf.read_bytes()
+    window.output_name_edit.setText(sample_pdf.stem)
+    window.convert()
+    assert not window.is_busy
+    assert window.toast.property("kind") == "error"
+    assert sample_pdf.read_bytes() == before
+
+    # Loading a PowerPoint afterwards restores the normal button.
+    from make_sample import make_sample
+
+    window.load_file(str(make_sample(tmp_path / "deck.pptx", slides=2)))
+    assert window.convert_btn.text() == "Convert to PDF"
+    window.close()

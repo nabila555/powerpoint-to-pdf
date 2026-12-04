@@ -5,7 +5,7 @@
 ; LibreOffice is not bundled; the installer warns if it is missing.
 
 #define MyAppName "PowerPoint to PDF Converter"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "PowerPoint to PDF Converter contributors"
 #define MyAppExeName "PowerPointToPDF.exe"
 

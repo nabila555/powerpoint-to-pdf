@@ -337,3 +337,53 @@ def test_convert_docx_end_to_end_uses_writer_and_keeps_order(fake_converter, sam
     assert titles == [f"Page {i}: Sample Word document" for i in (1, 2, 3)]
     assert _sha(sample_docx) == before
     assert list((tmp_path / "work").iterdir()) == []
+
+
+# ---------------------------------------------------------------- PDF input
+def test_pdf_kind_and_validation(sample_pdf: Path) -> None:
+    from converter import document_kind
+
+    assert document_kind(sample_pdf) == "pdf"
+    assert validate_input(sample_pdf) == sample_pdf.resolve()
+
+
+def test_damaged_pdf(tmp_path: Path) -> None:
+    f = tmp_path / "broken.pdf"
+    f.write_bytes(b"%PDF-1.7\nthis is not really a pdf")
+    with pytest.raises(CorruptedFileError):
+        validate_input(f)
+    g = tmp_path / "text.pdf"
+    g.write_text("hello")
+    with pytest.raises(CorruptedFileError, match="not a valid PDF"):
+        validate_input(g)
+
+
+def test_password_protected_pdf(tmp_path: Path) -> None:
+    doc = pymupdf.open()
+    doc.new_page()
+    f = tmp_path / "locked.pdf"
+    doc.save(f, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="user", owner_pw="owner")
+    with pytest.raises(EncryptedFileError):
+        validate_input(f)
+
+
+def test_pdf_copy_never_runs_libreoffice(sample_pdf: Path, tmp_path: Path,
+                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("converter.powerpoint_converter.find_soffice", lambda *a, **k: None)
+    conv = PowerPointConverter(work_root=tmp_path / "work")
+    assert not conv.is_available()
+    before = _sha(sample_pdf)
+    preview = conv.convert_to_temp_pdf(sample_pdf, tmp_path / "preview")
+    assert preview.read_bytes() == sample_pdf.read_bytes()
+    result = conv.convert(sample_pdf, tmp_path / "out" / "renamed.pdf")
+    assert result.page_count == 5
+    assert result.pdf_path.read_bytes() == sample_pdf.read_bytes()
+    assert _sha(sample_pdf) == before
+
+
+def test_pdf_copy_refuses_to_replace_original(sample_pdf: Path, tmp_path: Path) -> None:
+    conv = PowerPointConverter(work_root=tmp_path / "work")
+    before = _sha(sample_pdf)
+    with pytest.raises(OutputError, match="same as the original"):
+        conv.convert(sample_pdf, sample_pdf, overwrite=True)
+    assert _sha(sample_pdf) == before

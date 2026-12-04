@@ -1,5 +1,8 @@
 """PowerPoint / Word -> PDF conversion using LibreOffice in headless mode.
 
+PDF files are accepted too: they need no conversion, so they are previewed and
+saved as a (renamed) copy without starting LibreOffice.
+
 Design notes
 ------------
 * Presentations are exported with LibreOffice Impress' PDF filter and text
@@ -43,12 +46,14 @@ APP_DIR_NAME = "PowerPointToPDF"
 #: Extensions accepted by the converter (lower case, with dot).
 PRESENTATION_EXTENSIONS: tuple[str, ...] = (".pptx", ".ppt", ".pptm", ".ppsx", ".pps")
 DOCUMENT_EXTENSIONS: tuple[str, ...] = (".docx", ".doc", ".docm", ".odt", ".rtf")
-SUPPORTED_EXTENSIONS: tuple[str, ...] = PRESENTATION_EXTENSIONS + DOCUMENT_EXTENSIONS
+PDF_EXTENSIONS: tuple[str, ...] = (".pdf",)
+SUPPORTED_EXTENSIONS: tuple[str, ...] = PRESENTATION_EXTENSIONS + DOCUMENT_EXTENSIONS + PDF_EXTENSIONS
 OOXML_EXTENSIONS = {".pptx", ".pptm", ".ppsx", ".docx", ".docm"}
 LEGACY_EXTENSIONS = {".ppt", ".pps", ".doc"}
 
 KIND_PRESENTATION = "presentation"
 KIND_DOCUMENT = "document"
+KIND_PDF = "pdf"
 
 #: File that must exist inside a ZIP-based file of each extension.
 _ZIP_MARKERS = {
@@ -58,7 +63,7 @@ _ZIP_MARKERS = {
 }
 #: LibreOffice PDF export filter per kind of file.
 _PDF_FILTERS = {KIND_PRESENTATION: "impress_pdf_Export", KIND_DOCUMENT: "writer_pdf_Export"}
-_KIND_LABELS = {KIND_PRESENTATION: "PowerPoint presentation", KIND_DOCUMENT: "Word document"}
+_KIND_LABELS = {KIND_PRESENTATION: "PowerPoint presentation", KIND_DOCUMENT: "Word document", KIND_PDF: "PDF file"}
 
 #: Environment variable that overrides LibreOffice auto-detection.
 SOFFICE_ENV_VAR = "PPT2PDF_SOFFICE"
@@ -187,8 +192,11 @@ def is_supported_file(path: str | os.PathLike[str]) -> bool:
 
 
 def document_kind(path: str | os.PathLike[str]) -> str:
-    """``"presentation"`` for PowerPoint-type files, ``"document"`` for Word-type files."""
-    return KIND_DOCUMENT if Path(path).suffix.lower() in DOCUMENT_EXTENSIONS else KIND_PRESENTATION
+    """``"presentation"`` (PowerPoint), ``"document"`` (Word) or ``"pdf"``."""
+    ext = Path(path).suffix.lower()
+    if ext in PDF_EXTENSIONS:
+        return KIND_PDF
+    return KIND_DOCUMENT if ext in DOCUMENT_EXTENSIONS else KIND_PRESENTATION
 
 
 def sanitize_pdf_filename(name: str) -> str:
@@ -244,7 +252,7 @@ def _file_contains(path: Path, needle: bytes, chunk_size: int = 1 << 20) -> bool
 
 
 def validate_input(path: str | os.PathLike[str]) -> Path:
-    """Check that ``path`` is a readable, plausible PowerPoint or Word file.
+    """Check that ``path`` is a readable, plausible PowerPoint, Word or PDF file.
 
     Returns the resolved path. Raises a :class:`ConverterError` subclass with a
     friendly message otherwise. This is a fast sanity check; deeper damage is
@@ -264,7 +272,7 @@ def validate_input(path: str | os.PathLike[str]) -> Path:
     try:
         size = p.stat().st_size
         with open(p, "rb") as fh:
-            head = fh.read(8)
+            head = fh.read(1024)
     except PermissionError as exc:
         raise InvalidInputError(
             f"Windows denied access to \u201c{p.name}\u201d. Close it in other programs and check that you "
@@ -278,7 +286,9 @@ def validate_input(path: str | os.PathLike[str]) -> Path:
     if size == 0:
         raise CorruptedFileError(f"\u201c{p.name}\u201d is empty (0 bytes).")
 
-    if head.startswith(_ZIP_MAGIC):
+    if document_kind(p) == KIND_PDF:
+        _validate_pdf(p, head)
+    elif head.startswith(_ZIP_MAGIC):
         try:
             with zipfile.ZipFile(p) as zf:
                 names = set(zf.namelist())
@@ -459,8 +469,17 @@ class PowerPointConverter:
         src = validate_input(source)
         dest_dir = Path(dest_dir)
         dest_dir.mkdir(parents=True, exist_ok=True)
-        pdf = self._run_conversion(src, progress, cancel_event, start_pct=5, end_pct=95)
         target = dest_dir / "preview.pdf"
+        if document_kind(src) == KIND_PDF:
+            # Work on a copy so the original is never kept open (and locked) by the preview.
+            if progress:
+                progress(50, "Opening the PDF\u2026")
+            _check_cancel(cancel_event)
+            shutil.copyfile(src, target)
+            if progress:
+                progress(95, "PDF opened")
+            return target
+        pdf = self._run_conversion(src, progress, cancel_event, start_pct=5, end_pct=95)
         try:
             shutil.move(str(pdf), target)
         finally:
@@ -498,7 +517,10 @@ class PowerPointConverter:
 
         work_pdf: Path
         cleanup_dir: Optional[Path] = None
-        if reuse_pdf is not None and Path(reuse_pdf).is_file() and is_pdf_file(Path(reuse_pdf)):
+        if document_kind(src) == KIND_PDF:
+            report(50, "Copying the PDF\u2026")
+            work_pdf = src
+        elif reuse_pdf is not None and Path(reuse_pdf).is_file() and is_pdf_file(Path(reuse_pdf)):
             report(60, "Using the already converted preview\u2026")
             work_pdf = Path(reuse_pdf)
         else:
@@ -726,6 +748,21 @@ def _find_output_pdf(out_dir: Path) -> Optional[Path]:
         except OSError:
             pass
     return None
+
+
+def _validate_pdf(p: Path, head: bytes) -> None:
+    from .pdf_handler import PasswordProtectedPdfError, PdfError, get_pdf_info
+
+    if _PDF_MAGIC not in head:
+        raise CorruptedFileError(f"\u201c{p.name}\u201d is not a valid PDF file or it is damaged.")
+    try:
+        get_pdf_info(p)
+    except PasswordProtectedPdfError as exc:
+        raise EncryptedFileError(
+            f"\u201c{p.name}\u201d is password-protected and cannot be previewed.", details=str(exc)
+        ) from exc
+    except PdfError as exc:
+        raise CorruptedFileError(f"\u201c{p.name}\u201d is damaged and cannot be opened.", details=str(exc)) from exc
 
 
 def _check_cancel(event: Optional[threading.Event]) -> None:

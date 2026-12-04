@@ -1,16 +1,19 @@
 # PowerPoint to PDF Converter
 
-A free, open-source Windows desktop app that converts **PowerPoint presentations and Word documents** to PDF —
-**no Microsoft Office required**. Drop in a `.pptx`, `.ppt`, `.docx` or `.doc` file, preview it, and save a PDF
-in one click.
+A free, open-source Windows desktop app that converts **PowerPoint presentations and Word documents** to PDF and
+lets you **open and view PDF files** — **no Microsoft Office required**. Drop in a `.pptx`, `.ppt`, `.docx`, `.doc`
+or `.pdf` file, preview it, and save a PDF in one click.
 
 ![Slide preview in dark mode](screenshots/preview-dark.png)
 
 ![Word document page preview in light mode](screenshots/word-preview-light.png)
 
+![Viewing a PDF in dark mode](screenshots/pdf-preview-dark.png)
+
 ## Features
 
 - Converts PowerPoint presentations **and** Word documents
+- Opens PDF files for viewing, with **Open PDF** and **Save PDF Copy** (save it under a new name or folder)
 - Drag and drop a file, or browse for one with **Select File**
 - Preview every slide or page with thumbnails and previous/next navigation
 - Choose where the PDF is saved and what it is called
@@ -27,6 +30,7 @@ Supported formats:
 | --- | --- |
 | PowerPoint | `.pptx`, `.ppt`, `.pptm`, `.ppsx`, `.pps` |
 | Word | `.docx`, `.doc`, `.docm`, `.rtf`, `.odt` |
+| PDF (view and save a copy) | `.pdf` |
 
 ## Requirements
 
@@ -76,6 +80,12 @@ scripts\run.bat
 3. *(Optional)* Change **Save to folder** or **PDF file name**. By default the PDF is saved next to the original.
 4. Click **Convert to PDF**.
 5. When the success message appears, click **Open PDF** or **Open Output Folder**.
+
+### Viewing a PDF
+
+Drag a `.pdf` onto the window or pick it with **Select File**. Its pages appear in the preview straight away.
+Click **Open PDF** to open it in your PDF reader, or **Save PDF Copy** to save a copy under a new name or in
+another folder. The original is never overwritten. Viewing PDFs works even if LibreOffice is not installed.
 
 ### Keyboard shortcuts
 
@@ -159,7 +169,7 @@ tests/                  Automated tests
 
 The app copies your file into a temporary folder and runs LibreOffice in headless mode on that copy
 (`soffice --headless --convert-to pdf`), using the Impress PDF exporter for presentations and the Writer PDF
-exporter for Word documents. It then checks that a valid PDF was produced and saves it to the folder you
+exporter for Word documents. PDF files skip LibreOffice entirely: they are copied and shown directly. It then checks that a valid PDF was produced and saves it to the folder you
 chose. Previews are rendered from the PDF with PyMuPDF.
 
 Need test files? `.venv\Scripts\python scripts\make_sample.py samples\deck.pptx` or

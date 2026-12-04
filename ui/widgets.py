@@ -17,8 +17,8 @@ from PySide6.QtWidgets import (
 
 from converter import PdfError, PdfRenderer, RenderedPage, is_supported_file
 
-DROP_TITLE = "Drag & drop a PowerPoint or Word file here"
-DROP_HINT = "or click to browse  \u2022  .pptx, .ppt, .docx, .doc and more"
+DROP_TITLE = "Drag & drop a PowerPoint, Word or PDF file here"
+DROP_HINT = "or click to browse  \u2022  .pptx, .ppt, .docx, .doc, .pdf and more"
 
 
 def repolish(widget: QWidget) -> None:
@@ -59,7 +59,7 @@ class DropZone(QFrame):
         self.setAcceptDrops(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(150)
-        self.setToolTip("Drop a PowerPoint (.pptx, .ppt) or Word (.docx, .doc) file here, or click to browse")
+        self.setToolTip("Drop a PowerPoint (.pptx, .ppt), Word (.docx, .doc) or PDF file here, or click to browse")
         self.setProperty("dragActive", False)
         self.setProperty("dragInvalid", False)
 
@@ -301,7 +301,7 @@ class SlidePreview(QFrame):
         self._resize_timer = QTimer(self, singleShot=True, interval=120)
         self._resize_timer.timeout.connect(self._render_current)
         self.set_unit("slide")
-        self.clear("Select a PowerPoint or Word file to preview it here.")
+        self.clear("Select a PowerPoint, Word or PDF file to preview it here.")
 
     # -- slides vs pages ------------------------------------------------------ #
     @property

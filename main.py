@@ -49,8 +49,8 @@ def setup_logging(verbose: bool = False) -> Path:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="PowerPointToPDF", description="Convert PowerPoint and Word files to PDF.")
-    parser.add_argument("file", nargs="?", help="PowerPoint or Word file to open (GUI) or convert (--convert)")
+    parser = argparse.ArgumentParser(prog="PowerPointToPDF", description="Convert PowerPoint and Word files to PDF (PDF files are copied).")
+    parser.add_argument("file", nargs="?", help="PowerPoint, Word or PDF file to open (GUI) or convert (--convert)")
     parser.add_argument("--convert", action="store_true", help="convert FILE without opening a window")
     parser.add_argument("-o", "--output", help="output PDF path (default: next to the original file)")
     parser.add_argument("--overwrite", action="store_true", help="replace an existing output PDF")

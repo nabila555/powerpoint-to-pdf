@@ -43,3 +43,17 @@ def sample_docx(tmp_path: Path) -> Path:
     from make_sample import make_sample_docx
 
     return make_sample_docx(tmp_path / "in" / "Annual Report – ünïcode.docx", pages=3)
+
+
+@pytest.fixture
+def sample_pdf(tmp_path: Path) -> Path:
+    import pymupdf
+
+    doc = pymupdf.open()
+    for i in range(1, 6):
+        page = doc.new_page(width=595, height=842)
+        page.insert_text((50, 100), f"PDF page {i}", fontsize=24)
+    path = tmp_path / "in" / "Handout – ünïcode.pdf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(path)
+    return path
