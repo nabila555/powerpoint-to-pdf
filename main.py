@@ -1,9 +1,9 @@
-"""PowerPoint to PDF Converter - entry point.
+"""PowerPoint to PDF Converter (PowerPoint and Word files) - entry point.
 
 Usage:
     python main.py                      # start the desktop app
-    python main.py deck.pptx            # start the app with a file loaded
-    python main.py --convert deck.pptx [-o out.pdf] [--overwrite]   # convert without a window
+    python main.py deck.pptx            # start the app with a file loaded (.pptx/.ppt/.docx/.doc ...)
+    python main.py --convert report.docx [-o out.pdf] [--overwrite]   # convert without a window
     python main.py --check              # report whether LibreOffice was found
 """
 
@@ -49,10 +49,10 @@ def setup_logging(verbose: bool = False) -> Path:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="PowerPointToPDF", description="Convert PowerPoint files to PDF.")
-    parser.add_argument("file", nargs="?", help="presentation to open (GUI) or convert (--convert)")
+    parser = argparse.ArgumentParser(prog="PowerPointToPDF", description="Convert PowerPoint and Word files to PDF.")
+    parser.add_argument("file", nargs="?", help="PowerPoint or Word file to open (GUI) or convert (--convert)")
     parser.add_argument("--convert", action="store_true", help="convert FILE without opening a window")
-    parser.add_argument("-o", "--output", help="output PDF path (default: next to the presentation)")
+    parser.add_argument("-o", "--output", help="output PDF path (default: next to the original file)")
     parser.add_argument("--overwrite", action="store_true", help="replace an existing output PDF")
     parser.add_argument("--timeout", type=float, default=300, help="conversion timeout in seconds (default 300)")
     parser.add_argument("--check", action="store_true", help="check whether LibreOffice is installed")
@@ -71,7 +71,7 @@ def run_cli(args: argparse.Namespace) -> int:
         return 2
 
     if not args.file:
-        print("error: --convert needs a presentation file", file=sys.stderr)
+        print("error: --convert needs a PowerPoint or Word file", file=sys.stderr)
         return 2
     src = Path(args.file)
     out = Path(args.output) if args.output else src.with_suffix(".pdf")

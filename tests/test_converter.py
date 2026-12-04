@@ -48,7 +48,7 @@ def test_validate_folder(tmp_path: Path) -> None:
 
 
 def test_validate_unsupported_extension(tmp_path: Path) -> None:
-    f = tmp_path / "notes.docx"
+    f = tmp_path / "budget.xlsx"
     f.write_bytes(b"PK\x03\x04junk")
     with pytest.raises(InvalidInputError, match="not a supported"):
         validate_input(f)
@@ -82,7 +82,7 @@ def test_validate_zip_that_is_not_a_presentation(tmp_path: Path) -> None:
     f = tmp_path / "fake.pptx"
     with zipfile.ZipFile(f, "w") as zf:
         zf.writestr("word/document.xml", "<doc/>")
-    with pytest.raises(CorruptedFileError, match="not a PowerPoint"):
+    with pytest.raises(CorruptedFileError, match="not a valid PowerPoint presentation"):
         validate_input(f)
 
 
@@ -266,3 +266,74 @@ def test_source_locked_copy_is_isolated(fake_converter, sample_pptx: Path, tmp_p
     finally:
         os.chmod(sample_pptx, stat.S_IWRITE | stat.S_IREAD)
     shutil.rmtree(tmp_path / "work", ignore_errors=True)
+
+
+# ------------------------------------------------------------ Word documents
+def test_document_kind() -> None:
+    from converter import document_kind
+
+    assert document_kind("a.DOCX") == "document"
+    assert document_kind("a.doc") == "document"
+    assert document_kind("a.rtf") == "document"
+    assert document_kind("a.pptx") == "presentation"
+    assert document_kind("a.PPS") == "presentation"
+
+
+def test_validate_accepts_real_docx(sample_docx: Path) -> None:
+    assert validate_input(sample_docx) == sample_docx.resolve()
+
+
+def test_validate_docx_without_word_part(tmp_path: Path) -> None:
+    import zipfile
+
+    f = tmp_path / "fake.docx"
+    with zipfile.ZipFile(f, "w") as zf:
+        zf.writestr("xl/workbook.xml", "<wb/>")
+    with pytest.raises(CorruptedFileError, match="not a valid Word document"):
+        validate_input(f)
+
+
+def test_validate_pptx_renamed_to_docx(sample_pptx: Path, tmp_path: Path) -> None:
+    f = tmp_path / "renamed.docx"
+    f.write_bytes(sample_pptx.read_bytes())
+    with pytest.raises(CorruptedFileError, match="Word document"):
+        validate_input(f)
+
+
+def test_validate_legacy_doc_and_rtf(tmp_path: Path) -> None:
+    doc = tmp_path / "old.doc"
+    doc.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"\0" * 1024)
+    rtf = tmp_path / "note.rtf"
+    rtf.write_text(r"{\rtf1\ansi Hello}")
+    rtf_as_doc = tmp_path / "saved-as-rtf.doc"
+    rtf_as_doc.write_text(r"{\rtf1\ansi Hello}")
+    for f in (doc, rtf, rtf_as_doc):
+        assert validate_input(f) == f.resolve()
+
+
+def test_validate_rtf_disguised_as_pptx(tmp_path: Path) -> None:
+    f = tmp_path / "text.pptx"
+    f.write_text(r"{\rtf1\ansi Hello}")
+    with pytest.raises(CorruptedFileError):
+        validate_input(f)
+
+
+def test_validate_encrypted_docx(tmp_path: Path) -> None:
+    f = tmp_path / "secret.docx"
+    f.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"\0" * 600 + "EncryptedPackage".encode("utf-16-le"))
+    with pytest.raises(EncryptedFileError):
+        validate_input(f)
+
+
+def test_convert_docx_end_to_end_uses_writer_and_keeps_order(fake_converter, sample_docx: Path,
+                                                              tmp_path: Path) -> None:
+    before = _sha(sample_docx)
+    out = tmp_path / "out" / "report.pdf"
+    result = fake_converter.convert(sample_docx, out)  # fake_soffice asserts writer_pdf_Export
+    assert result.page_count == 3
+    with pymupdf.open(out) as doc:
+        titles = [doc[i].get_text().strip().splitlines()[0] for i in range(doc.page_count)]
+        assert doc[0].rect.height > doc[0].rect.width  # portrait pages
+    assert titles == [f"Page {i}: Sample Word document" for i in (1, 2, 3)]
+    assert _sha(sample_docx) == before
+    assert list((tmp_path / "work").iterdir()) == []

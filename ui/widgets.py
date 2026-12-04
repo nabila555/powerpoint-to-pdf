@@ -1,4 +1,4 @@
-"""Reusable widgets: drop zone, toast notifications and the slide preview panel."""
+"""Reusable widgets: drop zone, toast notifications and the slide/page preview panel."""
 
 from __future__ import annotations
 
@@ -17,6 +17,9 @@ from PySide6.QtWidgets import (
 
 from converter import PdfError, PdfRenderer, RenderedPage, is_supported_file
 
+DROP_TITLE = "Drag & drop a PowerPoint or Word file here"
+DROP_HINT = "or click to browse  \u2022  .pptx, .ppt, .docx, .doc and more"
+
 
 def repolish(widget: QWidget) -> None:
     """Re-apply the style sheet after a dynamic property changed."""
@@ -26,7 +29,7 @@ def repolish(widget: QWidget) -> None:
 
 
 def split_dropped_files(mime: QMimeData) -> tuple[list[str], list[str]]:
-    """Return (supported presentation paths, other local paths) from a drag."""
+    """Return (supported file paths, other local paths) from a drag."""
     good, bad = [], []
     if mime.hasUrls():
         for url in mime.urls():
@@ -56,15 +59,15 @@ class DropZone(QFrame):
         self.setAcceptDrops(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(150)
-        self.setToolTip("Drop a .ppt or .pptx file here, or click to browse")
+        self.setToolTip("Drop a PowerPoint (.pptx, .ppt) or Word (.docx, .doc) file here, or click to browse")
         self.setProperty("dragActive", False)
         self.setProperty("dragInvalid", False)
 
         self.icon = QLabel("⇣", objectName="DropIcon", alignment=Qt.AlignmentFlag.AlignCenter)
-        self.title = QLabel("Drag & drop a PowerPoint file here", objectName="DropTitle",
+        self.title = QLabel(DROP_TITLE, objectName="DropTitle",
                             alignment=Qt.AlignmentFlag.AlignCenter)
         self.title.setWordWrap(True)
-        self.hint = QLabel("or click to browse  •  .pptx, .ppt, .pptm, .ppsx, .pps", objectName="DropHint",
+        self.hint = QLabel(DROP_HINT, objectName="DropHint",
                            alignment=Qt.AlignmentFlag.AlignCenter)
         self.hint.setWordWrap(True)
 
@@ -83,8 +86,8 @@ class DropZone(QFrame):
             self.hint.setText((details + "  •  " if details else "") + "Drop or click to choose another file")
         else:
             self.icon.setText("⇣")
-            self.title.setText("Drag & drop a PowerPoint file here")
-            self.hint.setText("or click to browse  •  .pptx, .ppt, .pptm, .ppsx, .pps")
+            self.title.setText(DROP_TITLE)
+            self.hint.setText(DROP_HINT)
 
     def _set_state(self, active: bool, invalid: bool) -> None:
         self.setProperty("dragActive", active)
@@ -238,9 +241,14 @@ class Toast(QFrame):
 
 # --------------------------------------------------------------------------- #
 class SlidePreview(QFrame):
-    """Large slide view with previous/next navigation and a thumbnail strip."""
+    """Large slide/page view with previous/next navigation and a thumbnail strip.
 
-    THUMB_SIZE = QSize(168, 96)
+    Call :meth:`set_unit` with ``"slide"`` (presentations) or ``"page"`` (documents)
+    so labels and thumbnail shapes match the file being previewed.
+    """
+
+    THUMB_SIZE = QSize(168, 96)          # landscape slides
+    PAGE_THUMB_SIZE = QSize(96, 128)     # portrait document pages
     _CACHE_LIMIT = 12
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -250,18 +258,17 @@ class SlidePreview(QFrame):
         self._count = 0
         self._current = -1
         self._cache: "OrderedDict[tuple[int, int, int], QPixmap]" = OrderedDict()
+        self._unit = "slide"
 
-        title = QLabel("Slide preview", objectName="CardTitle")
+        self.title = QLabel("Slide preview", objectName="CardTitle")
         self.counter = QLabel("No slides", objectName="SlideCounter", alignment=Qt.AlignmentFlag.AlignCenter)
         self.prev_btn = QPushButton("‹", objectName="NavButton")
-        self.prev_btn.setToolTip("Previous slide (Left arrow / Page Up)")
         self.next_btn = QPushButton("›", objectName="NavButton")
-        self.next_btn.setToolTip("Next slide (Right arrow / Page Down)")
         self.prev_btn.clicked.connect(self.previous)
         self.next_btn.clicked.connect(self.next)
 
         header = QHBoxLayout()
-        header.addWidget(title)
+        header.addWidget(self.title)
         header.addStretch(1)
         header.addWidget(self.prev_btn)
         header.addWidget(self.counter)
@@ -278,10 +285,8 @@ class SlidePreview(QFrame):
         self.thumbs.setWrapping(False)
         self.thumbs.setMovement(QListView.Movement.Static)
         self.thumbs.setResizeMode(QListView.ResizeMode.Adjust)
-        self.thumbs.setIconSize(self.THUMB_SIZE)
         self.thumbs.setUniformItemSizes(True)
         self.thumbs.setSpacing(4)
-        self.thumbs.setFixedHeight(self.THUMB_SIZE.height() + 62)
         self.thumbs.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.thumbs.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.thumbs.currentRowChanged.connect(self._on_thumb_selected)
@@ -295,7 +300,29 @@ class SlidePreview(QFrame):
 
         self._resize_timer = QTimer(self, singleShot=True, interval=120)
         self._resize_timer.timeout.connect(self._render_current)
-        self.clear("Select a presentation to see its slides here.")
+        self.set_unit("slide")
+        self.clear("Select a PowerPoint or Word file to preview it here.")
+
+    # -- slides vs pages ------------------------------------------------------ #
+    @property
+    def unit(self) -> str:
+        return self._unit
+
+    @property
+    def thumb_size(self) -> QSize:
+        return self.THUMB_SIZE if self._unit == "slide" else self.PAGE_THUMB_SIZE
+
+    def set_unit(self, unit: str) -> None:
+        """Label the preview as ``"slide"`` (presentations) or ``"page"`` (documents)."""
+        self._unit = "page" if unit == "page" else "slide"
+        word = self._unit.capitalize()
+        self.title.setText(f"{word} preview")
+        self.prev_btn.setToolTip(f"Previous {self._unit} (Left arrow / Page Up)")
+        self.next_btn.setToolTip(f"Next {self._unit} (Right arrow / Page Down)")
+        size = self.thumb_size
+        self.thumbs.setIconSize(size)
+        self.thumbs.setFixedHeight(size.height() + 62)
+        self._update_nav()
 
     # -- state ------------------------------------------------------------- #
     @property
@@ -328,14 +355,14 @@ class SlidePreview(QFrame):
             self.counter.setText(f"0 / {total}")
         pix = QPixmap.fromImage(image)
         icon = QIcon(pix)
-        icon.addPixmap(pix, QIcon.Mode.Selected)  # no highlight tint over the selected slide
+        icon.addPixmap(pix, QIcon.Mode.Selected)  # no highlight tint over the selected item
         item = QListWidgetItem(icon, str(index + 1))
         item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
-        item.setToolTip(f"Slide {index + 1}")
+        item.setToolTip(f"{self._unit.capitalize()} {index + 1}")
         self.thumbs.addItem(item)
 
     def set_document(self, pdf_path: Path) -> int:
-        """Open the rendered PDF for full-size previews. Returns the slide count."""
+        """Open the rendered PDF for full-size previews. Returns the slide/page count."""
         self._close_renderer()
         self._cache.clear()
         self._renderer = PdfRenderer(pdf_path)
@@ -387,9 +414,9 @@ class SlidePreview(QFrame):
         self.prev_btn.setEnabled(has and self._current > 0)
         self.next_btn.setEnabled(has and self._current < self._count - 1)
         if has:
-            self.counter.setText(f"Slide {self._current + 1} / {self._count}")
+            self.counter.setText(f"{self._unit.capitalize()} {self._current + 1} / {self._count}")
         elif self.thumbs.count() == 0:
-            self.counter.setText("No slides")
+            self.counter.setText(f"No {self._unit}s")
 
     # -- rendering ---------------------------------------------------------- #
     def _render_current(self) -> None:
@@ -404,7 +431,7 @@ class SlidePreview(QFrame):
             try:
                 page = self._renderer.render(self._current, w, h)
             except PdfError as exc:
-                self.view.setText(f"Could not render slide {self._current + 1}.\n{exc}")
+                self.view.setText(f"Could not render {self._unit} {self._current + 1}.\n{exc}")
                 return
             pix = QPixmap.fromImage(image_from_rendered(page))
             pix.setDevicePixelRatio(ratio)

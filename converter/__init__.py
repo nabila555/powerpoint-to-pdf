@@ -1,9 +1,13 @@
-"""Conversion engine: LibreOffice-based PowerPoint -> PDF plus PDF utilities."""
+"""Conversion engine: LibreOffice-based PowerPoint/Word -> PDF plus PDF utilities."""
 
 from .pdf_handler import PdfError, PdfInfo, PdfRenderer, RenderedPage, get_pdf_info
 from .powerpoint_converter import (
+    DOCUMENT_EXTENSIONS,
+    KIND_DOCUMENT,
+    KIND_PRESENTATION,
     LIBREOFFICE_DOWNLOAD_URL,
     LIBREOFFICE_INSTALL_HELP,
+    PRESENTATION_EXTENSIONS,
     SUPPORTED_EXTENSIONS,
     ConversionCancelledError,
     ConversionFailedError,
@@ -11,6 +15,7 @@ from .powerpoint_converter import (
     ConversionTimeoutError,
     ConverterError,
     CorruptedFileError,
+    DocumentConverter,
     EncryptedFileError,
     InvalidInputError,
     LibreOfficeNotFoundError,
@@ -18,6 +23,7 @@ from .powerpoint_converter import (
     PowerPointConverter,
     SourceSignature,
     default_cache_dir,
+    document_kind,
     find_soffice,
     is_supported_file,
     libreoffice_version,
@@ -26,9 +32,15 @@ from .powerpoint_converter import (
     validate_input,
 )
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
+    "DOCUMENT_EXTENSIONS",
+    "DocumentConverter",
+    "KIND_DOCUMENT",
+    "KIND_PRESENTATION",
+    "PRESENTATION_EXTENSIONS",
+    "document_kind",
     "LIBREOFFICE_DOWNLOAD_URL",
     "LIBREOFFICE_INSTALL_HELP",
     "SUPPORTED_EXTENSIONS",

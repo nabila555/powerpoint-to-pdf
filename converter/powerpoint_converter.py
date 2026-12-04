@@ -1,8 +1,10 @@
-"""PowerPoint -> PDF conversion using LibreOffice in headless mode.
+"""PowerPoint / Word -> PDF conversion using LibreOffice in headless mode.
 
 Design notes
 ------------
-* The original presentation is never modified, moved or deleted. It is copied
+* Presentations are exported with LibreOffice Impress' PDF filter and text
+  documents with Writer's, so each keeps its native page layout.
+* The original file is never modified, moved or deleted. It is copied
   into a private temporary directory under an ASCII-only name and LibreOffice
   only ever sees that copy.
 * LibreOffice is started with its own throw-away user profile
@@ -39,9 +41,24 @@ log = logging.getLogger(__name__)
 APP_DIR_NAME = "PowerPointToPDF"
 
 #: Extensions accepted by the converter (lower case, with dot).
-SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pptx", ".ppt", ".pptm", ".ppsx", ".pps")
-OOXML_EXTENSIONS = {".pptx", ".pptm", ".ppsx"}
-LEGACY_EXTENSIONS = {".ppt", ".pps"}
+PRESENTATION_EXTENSIONS: tuple[str, ...] = (".pptx", ".ppt", ".pptm", ".ppsx", ".pps")
+DOCUMENT_EXTENSIONS: tuple[str, ...] = (".docx", ".doc", ".docm", ".odt", ".rtf")
+SUPPORTED_EXTENSIONS: tuple[str, ...] = PRESENTATION_EXTENSIONS + DOCUMENT_EXTENSIONS
+OOXML_EXTENSIONS = {".pptx", ".pptm", ".ppsx", ".docx", ".docm"}
+LEGACY_EXTENSIONS = {".ppt", ".pps", ".doc"}
+
+KIND_PRESENTATION = "presentation"
+KIND_DOCUMENT = "document"
+
+#: File that must exist inside a ZIP-based file of each extension.
+_ZIP_MARKERS = {
+    ".pptx": "ppt/presentation.xml", ".pptm": "ppt/presentation.xml", ".ppsx": "ppt/presentation.xml",
+    ".docx": "word/document.xml", ".docm": "word/document.xml",
+    ".odt": "content.xml",
+}
+#: LibreOffice PDF export filter per kind of file.
+_PDF_FILTERS = {KIND_PRESENTATION: "impress_pdf_Export", KIND_DOCUMENT: "writer_pdf_Export"}
+_KIND_LABELS = {KIND_PRESENTATION: "PowerPoint presentation", KIND_DOCUMENT: "Word document"}
 
 #: Environment variable that overrides LibreOffice auto-detection.
 SOFFICE_ENV_VAR = "PPT2PDF_SOFFICE"
@@ -50,7 +67,7 @@ DEFAULT_TIMEOUT_SECONDS = 300
 
 LIBREOFFICE_DOWNLOAD_URL = "https://www.libreoffice.org/download/download-libreoffice/"
 LIBREOFFICE_INSTALL_HELP = (
-    "LibreOffice is required to convert presentations, but it was not found on this computer.\n\n"
+    "LibreOffice is required to convert PowerPoint and Word files, but it was not found on this computer.\n\n"
     "How to fix it:\n"
     "  1. Download LibreOffice (free) from " + LIBREOFFICE_DOWNLOAD_URL + "\n"
     "     or run:  winget install --id TheDocumentFoundation.LibreOffice -e\n"
@@ -64,6 +81,7 @@ LIBREOFFICE_INSTALL_HELP = (
 _OLE2_MAGIC = bytes.fromhex("D0CF11E0A1B11AE1")
 _ZIP_MAGIC = b"PK\x03\x04"
 _PDF_MAGIC = b"%PDF-"
+_RTF_MAGIC = b"{\\rtf"
 _ENCRYPTED_MARKER = "EncryptedPackage".encode("utf-16-le")
 
 _INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -168,6 +186,11 @@ def is_supported_file(path: str | os.PathLike[str]) -> bool:
     return Path(path).suffix.lower() in SUPPORTED_EXTENSIONS
 
 
+def document_kind(path: str | os.PathLike[str]) -> str:
+    """``"presentation"`` for PowerPoint-type files, ``"document"`` for Word-type files."""
+    return KIND_DOCUMENT if Path(path).suffix.lower() in DOCUMENT_EXTENSIONS else KIND_PRESENTATION
+
+
 def sanitize_pdf_filename(name: str) -> str:
     """Turn user input into a safe ``*.pdf`` file name (no directories).
 
@@ -221,7 +244,7 @@ def _file_contains(path: Path, needle: bytes, chunk_size: int = 1 << 20) -> bool
 
 
 def validate_input(path: str | os.PathLike[str]) -> Path:
-    """Check that ``path`` is a readable, plausible PowerPoint file.
+    """Check that ``path`` is a readable, plausible PowerPoint or Word file.
 
     Returns the resolved path. Raises a :class:`ConverterError` subclass with a
     friendly message otherwise. This is a fast sanity check; deeper damage is
@@ -231,11 +254,11 @@ def validate_input(path: str | os.PathLike[str]) -> Path:
     if not p.exists():
         raise InvalidInputError(f"The file \u201c{p.name}\u201d does not exist (it may have been moved or deleted).")
     if not p.is_file():
-        raise InvalidInputError(f"\u201c{p.name}\u201d is a folder, not a PowerPoint file.")
+        raise InvalidInputError(f"\u201c{p.name}\u201d is a folder, not a file.")
     ext = p.suffix.lower()
     if ext not in SUPPORTED_EXTENSIONS:
         raise InvalidInputError(
-            f"\u201c{p.name}\u201d is not a supported presentation.\n"
+            f"\u201c{p.name}\u201d is not a supported file type.\n"
             f"Supported types: {', '.join(SUPPORTED_EXTENSIONS)}"
         )
     try:
@@ -251,6 +274,7 @@ def validate_input(path: str | os.PathLike[str]) -> Path:
     except OSError as exc:
         raise InvalidInputError(f"Could not read \u201c{p.name}\u201d: {exc.strerror or exc}", details=str(exc)) from exc
 
+    kind_label = _KIND_LABELS[document_kind(p)]
     if size == 0:
         raise CorruptedFileError(f"\u201c{p.name}\u201d is empty (0 bytes).")
 
@@ -262,21 +286,24 @@ def validate_input(path: str | os.PathLike[str]) -> Path:
             raise CorruptedFileError(
                 f"\u201c{p.name}\u201d is damaged and cannot be opened (invalid ZIP structure).", details=str(exc)
             ) from exc
-        if "ppt/presentation.xml" not in names:
+        marker = _ZIP_MARKERS.get(ext)
+        if marker is None or marker not in names:
             raise CorruptedFileError(
-                f"\u201c{p.name}\u201d is not a PowerPoint presentation (it may be a renamed Word/Excel file "
-                "or another archive)."
+                f"\u201c{p.name}\u201d is not a valid {kind_label} (it may be a renamed file of another "
+                "type, such as an Excel workbook or another archive)."
             )
     elif head.startswith(_OLE2_MAGIC):
         # Password-protected OOXML files are stored in an OLE2 container.
         if _file_contains(p, _ENCRYPTED_MARKER):
             raise EncryptedFileError(
-                f"\u201c{p.name}\u201d is password-protected. Remove the password (in PowerPoint, LibreOffice "
-                "Impress or the original app) and try again."
+                f"\u201c{p.name}\u201d is password-protected. Remove the password in the app that created it "
+                "(PowerPoint, Word or LibreOffice) and try again."
             )
+    elif head.startswith(_RTF_MAGIC) and document_kind(p) == KIND_DOCUMENT:
+        pass  # RTF text (also used by some files saved as .doc)
     else:
         raise CorruptedFileError(
-            f"\u201c{p.name}\u201d is not a valid PowerPoint file or it is damaged (unrecognised file format)."
+            f"\u201c{p.name}\u201d is not a valid {kind_label} or it is damaged (unrecognised file format)."
         )
     return p.resolve()
 
@@ -384,7 +411,7 @@ def libreoffice_version(soffice: Path) -> Optional[str]:
 # Converter
 # --------------------------------------------------------------------------- #
 class PowerPointConverter:
-    """Converts presentations to PDF with a headless LibreOffice process.
+    """Converts presentations and Word documents to PDF with a headless LibreOffice process.
 
     Instances are cheap; one conversion runs at a time per instance.
     """
@@ -428,12 +455,12 @@ class PowerPointConverter:
         progress: Optional[ProgressCallback] = None,
         cancel_event: Optional[threading.Event] = None,
     ) -> Path:
-        """Convert ``source`` into ``dest_dir/presentation.pdf`` (used for previews)."""
+        """Convert ``source`` into ``dest_dir/preview.pdf`` (used for previews)."""
         src = validate_input(source)
         dest_dir = Path(dest_dir)
         dest_dir.mkdir(parents=True, exist_ok=True)
         pdf = self._run_conversion(src, progress, cancel_event, start_pct=5, end_pct=95)
-        target = dest_dir / "presentation.pdf"
+        target = dest_dir / "preview.pdf"
         try:
             shutil.move(str(pdf), target)
         finally:
@@ -458,14 +485,14 @@ class PowerPointConverter:
         """
         started = time.monotonic()
         report = progress or (lambda pct, msg: None)
-        report(2, "Checking the presentation\u2026")
+        report(2, "Checking the file\u2026")
         src = validate_input(source)
         out = Path(output_path)
         if out.suffix.lower() != ".pdf":
             out = out.with_suffix(".pdf")
         out = out.resolve() if out.parent.exists() else out.absolute()
         if out == src:
-            raise OutputError("The output file cannot be the same as the original presentation.")
+            raise OutputError("The output file cannot be the same as the original file.")
 
         self._prepare_output(out, overwrite)
 
@@ -582,7 +609,7 @@ class PowerPointConverter:
                     "--headless", "--invisible", "--nologo", "--nodefault", "--nofirststartwizard",
                     "--norestore", "--nolockcheck",
                     f"-env:UserInstallation={profile.absolute().as_uri()}",
-                    "--convert-to", "pdf:impress_pdf_Export",
+                    "--convert-to", f"pdf:{_PDF_FILTERS[document_kind(src)]}",
                     "--outdir", str(out_dir),
                     str(local_src),
                 ]
@@ -733,3 +760,7 @@ def _count_pages(pdf: Path) -> int:
         return get_pdf_info(pdf).page_count
     except PdfError as exc:
         raise ConversionFailedError("The generated PDF is invalid.", details=str(exc)) from exc
+
+
+#: Clearer name now that Word documents are supported too.
+DocumentConverter = PowerPointConverter

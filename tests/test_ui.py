@@ -108,3 +108,32 @@ def test_theme_toggle_persists(qtbot, settings, fake_converter) -> None:
     assert "Light mode" in window.theme_btn.text()
     window.toggle_theme()
     assert settings.value("theme") == "light"
+
+
+def test_word_document_flow(qtbot, settings, sample_docx: Path, tmp_path: Path, fake_converter) -> None:
+    window = mw.MainWindow(settings=settings, converter=fake_converter)
+    qtbot.addWidget(window)
+    window.show()
+    window.load_file(str(sample_docx))
+    assert window.preview.unit == "page"
+    assert window.preview.title.text() == "Page preview"
+    _wait_idle(qtbot, window)
+    assert window.preview.slide_count == 3
+    assert window.preview.counter.text() == "Page 1 / 3"
+    assert "3 pages" in window.status_label.text()
+
+    window.output_name_edit.setText("Report")
+    window.convert()
+    _wait_idle(qtbot, window)
+    assert (sample_docx.parent / "Report.pdf").is_file()
+    assert window.toast.title.text() == "PDF created successfully"
+
+    # switching back to a presentation relabels the preview
+    from make_sample import make_sample
+
+    deck = make_sample(tmp_path / "deck.pptx", slides=2)
+    window.load_file(str(deck))
+    assert window.preview.unit == "slide" and window.preview.title.text() == "Slide preview"
+    _wait_idle(qtbot, window)
+    assert window.preview.counter.text() == "Slide 1 / 2"
+    window.close()

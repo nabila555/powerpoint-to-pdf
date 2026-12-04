@@ -33,9 +33,11 @@ from converter import (
     PdfError,
     PdfRenderer,
     PowerPointConverter,
+    KIND_DOCUMENT,
     SourceSignature,
     __version__,
     default_cache_dir,
+    document_kind,
     libreoffice_version,
     sanitize_pdf_filename,
     unique_path,
@@ -52,7 +54,13 @@ log = logging.getLogger(__name__)
 
 APP_NAME = "PowerPoint to PDF Converter"
 WINGET_COMMAND = "winget install --id TheDocumentFoundation.LibreOffice -e"
-FILE_FILTER = "PowerPoint presentations (*.pptx *.ppt *.pptm *.ppsx *.pps);;All files (*.*)"
+FILE_FILTER = (
+    "PowerPoint and Word files (*.pptx *.ppt *.pptm *.ppsx *.pps *.docx *.doc *.docm *.odt *.rtf);;"
+    "PowerPoint presentations (*.pptx *.ppt *.pptm *.ppsx *.pps);;"
+    "Word documents (*.docx *.doc *.docm *.odt *.rtf);;"
+    "All files (*.*)"
+)
+SUPPORTED_TEXT = ".pptx, .ppt, .pptm, .ppsx, .pps, .docx, .doc, .docm, .odt, .rtf"
 
 
 @dataclass
@@ -136,7 +144,7 @@ class MainWindow(QMainWindow):
         titles = QVBoxLayout()
         titles.setSpacing(0)
         titles.addWidget(QLabel(APP_NAME, objectName="AppTitle"))
-        titles.addWidget(QLabel("Convert .ppt and .pptx presentations to PDF \u2014 no Microsoft Office needed",
+        titles.addWidget(QLabel("Convert PowerPoint and Word files to PDF \u2014 no Microsoft Office needed",
                                 objectName="AppSubtitle"))
         self.lo_pill = QLabel(objectName="StatusPill")
         self.theme_btn = QPushButton(objectName="Subtle")
@@ -158,7 +166,7 @@ class MainWindow(QMainWindow):
         b_text = QVBoxLayout()
         b_text.addWidget(QLabel("\u26a0  LibreOffice is required for conversion", objectName="BannerTitle"))
         msg = QLabel(
-            "This app uses the free LibreOffice suite to read presentations (Microsoft Office is not needed). "
+            "This app uses the free LibreOffice suite to read PowerPoint and Word files (Microsoft Office is not needed). "
             "Install it from libreoffice.org or with the command "
             f"<code>{WINGET_COMMAND}</code>, then click <b>Check again</b>.",
             objectName="BannerText",
@@ -197,12 +205,12 @@ class MainWindow(QMainWindow):
         left_lay.addWidget(self.drop_zone)
 
         # File info
-        info_card, info_lay = _card("Presentation")
+        info_card, info_lay = _card("Details")
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(6)
         self.info_labels: dict[str, QLabel] = {}
-        for row, (key, label) in enumerate((("name", "File"), ("size", "Type / size"), ("slides", "Slides"))):
+        for row, (key, label) in enumerate((("name", "File"), ("size", "Type / size"), ("slides", "Slides / pages"))):
             grid.addWidget(QLabel(label, objectName="FieldLabel"), row, 0, Qt.AlignmentFlag.AlignTop)
             value = QLabel("\u2014", objectName="ValueLabel")
             value.setWordWrap(True)
@@ -219,7 +227,7 @@ class MainWindow(QMainWindow):
         out_lay.addWidget(QLabel("Save to folder", objectName="FieldLabel"))
         folder_row = QHBoxLayout()
         self.output_dir_edit = QLineEdit()
-        self.output_dir_edit.setPlaceholderText("Same folder as the presentation")
+        self.output_dir_edit.setPlaceholderText("Same folder as the original file")
         self.output_dir_edit.textEdited.connect(self._on_output_dir_edited)
         browse_out = QPushButton("Browse\u2026")
         browse_out.clicked.connect(self.choose_output_dir)
@@ -230,7 +238,7 @@ class MainWindow(QMainWindow):
         out_lay.addWidget(QLabel("PDF file name", objectName="FieldLabel"))
         name_row = QHBoxLayout()
         self.output_name_edit = QLineEdit()
-        self.output_name_edit.setPlaceholderText("presentation")
+        self.output_name_edit.setPlaceholderText("document")
         self.output_name_edit.textChanged.connect(self._update_actions)
         name_row.addWidget(self.output_name_edit, 1)
         name_row.addWidget(QLabel(".pdf", objectName="Muted"))
@@ -242,11 +250,11 @@ class MainWindow(QMainWindow):
 
         # Actions
         act_card, act_lay = _card("Actions")
-        self.select_btn = QPushButton("Select PowerPoint")
-        self.select_btn.setToolTip("Choose a .ppt or .pptx file (Ctrl+O)")
+        self.select_btn = QPushButton("Select File")
+        self.select_btn.setToolTip("Choose a PowerPoint or Word file (Ctrl+O)")
         self.select_btn.clicked.connect(self.select_file)
-        self.view_btn = QPushButton("View PowerPoint")
-        self.view_btn.setToolTip("Show the slides in the preview panel")
+        self.view_btn = QPushButton("View File")
+        self.view_btn.setToolTip("Show the slides or pages in the preview panel")
         self.view_btn.clicked.connect(self.view_presentation)
         self.convert_btn = QPushButton("Convert to PDF", objectName="Primary")
         self.convert_btn.setToolTip("Convert and save the PDF (Ctrl+Enter)")
@@ -386,7 +394,7 @@ class MainWindow(QMainWindow):
             return
         start = str(self._source.parent) if self._source else self.settings.value(
             "last_open_dir", str(Path.home() / "Documents"), str)
-        path, _ = QFileDialog.getOpenFileName(self, "Select a PowerPoint presentation", start, FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, "Select a PowerPoint or Word file", start, FILE_FILTER)
         if path:
             self.load_file(path)
 
@@ -414,6 +422,7 @@ class MainWindow(QMainWindow):
         self.info_labels["name"].setText(src.name)
         self.info_labels["size"].setText(f"{src.suffix.lower().lstrip('.').upper()} \u2022 {human_size(st.st_size)}")
         self.info_labels["slides"].setText("\u2014")
+        self.preview.set_unit("page" if document_kind(src) == KIND_DOCUMENT else "slide")
         self.info_labels["name"].setToolTip(str(src))
         self.output_name_edit.setText(src.stem)
         if not self._output_dir_explicit:
@@ -424,12 +433,12 @@ class MainWindow(QMainWindow):
         if self._soffice:
             self.view_presentation()
         else:
-            self.preview.clear("Install LibreOffice to preview and convert this presentation.")
+            self.preview.clear("Install LibreOffice to preview and convert this file.")
 
     def _on_files_rejected(self, paths: list) -> None:
         names = ", ".join(Path(p).name for p in paths[:3])
         self.toast.show_message("error", "Unsupported file",
-                                f"{names} is not a PowerPoint presentation (.pptx, .ppt, .pptm, .ppsx, .pps).")
+                                f"{names} is not a supported PowerPoint or Word file ({SUPPORTED_TEXT}).")
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802 - drop anywhere in the window
         good, bad = split_dropped_files(event.mimeData())
@@ -465,8 +474,9 @@ class MainWindow(QMainWindow):
         src = self._source
         converter = self.converter
         work_dir = self._session_dir / uuid.uuid4().hex[:8]
-        thumb = SlidePreview.THUMB_SIZE
-        self.preview.clear("Preparing slide preview\u2026")
+        thumb = self.preview.thumb_size
+        unit = self.preview.unit
+        self.preview.clear(f"Preparing {unit} preview\u2026")
 
         def job(w: TaskWorker) -> PreviewData:
             pdf = converter.convert_to_temp_pdf(src, work_dir, progress=w.report, cancel_event=w.cancel_event)
@@ -477,14 +487,14 @@ class MainWindow(QMainWindow):
                         raise ConversionCancelledError("The preview was cancelled.")
                     page = renderer.render(i, thumb.width() * 2, thumb.height() * 2)
                     w.emit_item((i, total, image_from_rendered(page)))
-                    w.report(95 + int(5 * (i + 1) / total), f"Rendering slide thumbnails {i + 1} / {total}\u2026")
+                    w.report(95 + int(5 * (i + 1) / total), f"Rendering {unit} thumbnails {i + 1} / {total}\u2026")
             return PreviewData(signature, pdf, work_dir, total)
 
         def on_item(item: tuple) -> None:
             i, total, image = item
             self.preview.add_thumbnail(i, total, image)
             if i == 0:
-                self.preview.show_message(f"Rendering {total} slides\u2026")
+                self.preview.show_message(f"Rendering {total} {unit}{'s' if total != 1 else ''}\u2026")
 
         def on_success(data: PreviewData) -> None:
             if self._source != src:
@@ -497,22 +507,22 @@ class MainWindow(QMainWindow):
                 self._show_error(exc)
                 return
             self.info_labels["slides"].setText(str(count))
-            self._set_status(f"Preview ready \u2014 {count} slide{'s' if count != 1 else ''}", 100)
+            self._set_status(f"Preview ready \u2014 {count} {unit}{'s' if count != 1 else ''}", 100)
 
         def on_failure(exc: BaseException) -> None:
             shutil.rmtree(work_dir, ignore_errors=True)
             if isinstance(exc, ConversionCancelledError):
-                self.preview.clear("Preview cancelled. Click \u201cView PowerPoint\u201d to try again.")
+                self.preview.clear("Preview cancelled. Click \u201cView File\u201d to try again.")
                 self._set_status("Preview cancelled", 0)
                 return
-            self.preview.clear("The slides could not be previewed.")
+            self.preview.clear(f"The {unit}s could not be previewed.")
             self._set_status("Preview failed", 0)
             self._show_error(exc)
 
         self._start_task("preview", job, on_success, on_failure, on_item)
 
     def _discard_preview(self) -> None:
-        self.preview.clear("Select a presentation to see its slides here.")
+        self.preview.clear("Select a PowerPoint or Word file to preview it here.")
         if self._preview:
             shutil.rmtree(self._preview.work_dir, ignore_errors=True)
             self._preview = None
@@ -624,7 +634,7 @@ class MainWindow(QMainWindow):
     # ============================================================ opening ==
     def open_pdf(self) -> None:
         if not self._last_pdf or not self._last_pdf.is_file():
-            self.toast.show_message("error", "PDF not found", "Convert the presentation first.")
+            self.toast.show_message("error", "PDF not found", "Convert the file first.")
             self._update_actions()
             return
         self._open_path(self._last_pdf, "the PDF")

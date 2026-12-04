@@ -36,3 +36,10 @@ def sample_pptx(tmp_path: Path) -> Path:
 @pytest.fixture
 def fake_converter(tmp_path: Path) -> FakeConverter:
     return FakeConverter(work_root=tmp_path / "work", timeout=20)
+
+
+@pytest.fixture
+def sample_docx(tmp_path: Path) -> Path:
+    from make_sample import make_sample_docx
+
+    return make_sample_docx(tmp_path / "in" / "Annual Report – ünïcode.docx", pages=3)

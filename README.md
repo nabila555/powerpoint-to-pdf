@@ -1,23 +1,32 @@
 # PowerPoint to PDF Converter
 
-A free, open-source Windows desktop app that converts PowerPoint presentations to PDF — **no Microsoft Office
-required**. Drop in a `.pptx` or `.ppt` file, preview the slides, and save a PDF in one click.
+A free, open-source Windows desktop app that converts **PowerPoint presentations and Word documents** to PDF —
+**no Microsoft Office required**. Drop in a `.pptx`, `.ppt`, `.docx` or `.doc` file, preview it, and save a PDF
+in one click.
 
 ![Slide preview in dark mode](screenshots/preview-dark.png)
 
+![Word document page preview in light mode](screenshots/word-preview-light.png)
+
 ## Features
 
-- Drag and drop a presentation, or browse for one with **Select PowerPoint**
-- Preview every slide with thumbnails and previous/next navigation
+- Converts PowerPoint presentations **and** Word documents
+- Drag and drop a file, or browse for one with **Select File**
+- Preview every slide or page with thumbnails and previous/next navigation
 - Choose where the PDF is saved and what it is called
 - Progress bar with a **Cancel** button; the window stays responsive while converting
 - **Open PDF** and **Open Output Folder** buttons once the conversion is done
 - Light and dark mode
-- Slide order is always preserved
-- Your original presentation is never changed, moved or deleted
+- Slide and page order is always preserved
+- Your original file is never changed, moved or deleted
 - Clear messages for damaged, unsupported or password-protected files
 
-Supported formats: `.pptx`, `.ppt`, `.pptm`, `.ppsx`, `.pps`
+Supported formats:
+
+| Type | Extensions |
+| --- | --- |
+| PowerPoint | `.pptx`, `.ppt`, `.pptm`, `.ppsx`, `.pps` |
+| Word | `.docx`, `.doc`, `.docm`, `.rtf`, `.odt` |
 
 ## Requirements
 
@@ -60,10 +69,10 @@ LibreOffice can be found. It only needs to be run once.
 scripts\run.bat
 ```
 
-## Converting a presentation
+## Converting a file
 
-1. Drag a PowerPoint file onto the window, or click **Select PowerPoint**.
-2. Wait a moment for the slide preview to appear. Use the arrows or click a thumbnail to browse slides.
+1. Drag a PowerPoint or Word file onto the window, or click **Select File**.
+2. Wait a moment for the preview to appear. Use the arrows or click a thumbnail to browse slides or pages.
 3. *(Optional)* Change **Save to folder** or **PDF file name**. By default the PDF is saved next to the original.
 4. Click **Convert to PDF**.
 5. When the success message appears, click **Open PDF** or **Open Output Folder**.
@@ -72,9 +81,9 @@ scripts\run.bat
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl+O` | Select a presentation |
+| `Ctrl+O` | Select a file |
 | `Ctrl+Enter` | Convert to PDF |
-| `←` / `→` | Previous / next slide |
+| `←` / `→` | Previous / next slide or page |
 | `Esc` | Cancel the current conversion |
 | `Ctrl+T` | Switch light / dark mode |
 
@@ -84,6 +93,7 @@ You can also convert without opening the window:
 
 ```powershell
 .venv\Scripts\python main.py --convert "C:\Slides\deck.pptx" -o "C:\Slides\deck.pdf"
+.venv\Scripts\python main.py --convert "C:\Docs\report.docx" -o "C:\Docs\report.pdf"
 ```
 
 Add `--overwrite` to replace an existing PDF. Run `.venv\Scripts\python main.py --check` to confirm LibreOffice
@@ -96,9 +106,9 @@ is detected.
 | **"LibreOffice not found"** | Install LibreOffice, then click **Check again** in the app. If it is installed in a custom location, click **Locate soffice.exe…** and select `soffice.exe` from LibreOffice's `program` folder. |
 | **`setup.bat` says Python was not found** | Install Python 3.12 from python.org with **"Add python.exe to PATH"** ticked, then open a new PowerShell window. |
 | **"Could not write … close it"** | The PDF is open in another program. Close it, or choose **Keep both** when asked. |
-| **Password-protected file** | Remove the password in the program that created the presentation, then try again. |
-| **Conversion takes very long** | Large presentations can take a few minutes. On the command line you can raise the limit with `--timeout 900`. |
-| **Fonts look different** | LibreOffice replaces fonts that are not installed on your PC. Install the fonts used in the presentation. |
+| **Password-protected file** | Remove the password in the program that created the file, then try again. |
+| **Conversion takes very long** | Large files can take a few minutes. On the command line you can raise the limit with `--timeout 900`. |
+| **Fonts look different** | LibreOffice replaces fonts that are not installed on your PC. Install the fonts used in the file. |
 
 Log files are stored in `%LOCALAPPDATA%\PowerPointToPDF\logs\app.log` and are useful when reporting a problem.
 
@@ -147,9 +157,13 @@ tests/                  Automated tests
 
 ### How it works
 
-The app copies your presentation into a temporary folder and runs LibreOffice in headless mode
-(`soffice --headless --convert-to pdf`) on that copy. It then checks that a valid PDF was produced and
-saves it to the folder you chose. Slide previews are rendered from the PDF with PyMuPDF.
+The app copies your file into a temporary folder and runs LibreOffice in headless mode on that copy
+(`soffice --headless --convert-to pdf`), using the Impress PDF exporter for presentations and the Writer PDF
+exporter for Word documents. It then checks that a valid PDF was produced and saves it to the folder you
+chose. Previews are rendered from the PDF with PyMuPDF.
+
+Need test files? `.venv\Scripts\python scripts\make_sample.py samples\deck.pptx` or
+`.venv\Scripts\python scripts\make_sample.py samples\report.docx`.
 
 </details>
 
